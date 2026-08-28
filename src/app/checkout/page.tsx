@@ -3,10 +3,16 @@ import { createClient } from '@/lib/supabase/server'
 import { CheckoutForm } from '@/components/checkout-form'
 
 export default async function CheckoutPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  let user = null
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser()
+    user = fetchedUser
+  } catch {
+    // Supabase isn't configured/reachable — fail closed: treat as signed out.
+  }
   if (!user) redirect('/login?redirect=/checkout')
 
   return (
