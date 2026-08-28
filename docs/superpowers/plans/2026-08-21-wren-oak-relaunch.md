@@ -28,7 +28,6 @@
 package.json, tsconfig.json, next.config.ts, tailwind.config.ts, postcss.config.js
 vitest.config.ts, vitest.setup.ts, playwright.config.ts
 .env.local.example
-middleware.ts
 
 supabase/
   migrations/0001_init.sql
@@ -38,6 +37,8 @@ scripts/
   generate-seed-sql.ts
 
 src/
+  middleware.ts
+
   data/
     seed-products.ts             (single source of truth for catalog content)
     seed-products.test.ts
@@ -466,10 +467,12 @@ describe('SiteHeader', () => {
     expect(screen.getAllByText(/Cart · 2/).length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: /menu/i }))
-    expect(screen.getByRole('navigation', { name: /departments/i })).toBeInTheDocument()
+    expect(document.getElementById('mobile-menu')).toBeInTheDocument()
   })
 })
 ```
+
+Note: the desktop `<nav aria-label="Departments">` and the mobile one share the same accessible name, and jsdom doesn't apply Tailwind's `hidden` class (no real CSS engine), so both are simultaneously query-visible once the mobile menu opens — `getByRole('navigation', { name: /departments/i })` would throw "found multiple elements." Scope the assertion to the mobile nav's `id="mobile-menu"` instead, as above. Do **not** add `aria-hidden="true"` to the desktop nav to work around this — that hides real navigation from assistive technology on desktop, where the desktop nav is the one actually visible.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -628,18 +631,25 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
+  let user = null
   let cartCount = 0
-  if (user) {
-    const { count } = await supabase
-      .from('cart_items')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-    cartCount = count ?? 0
+
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser()
+    user = fetchedUser
+
+    if (user) {
+      const { count } = await supabase
+        .from('cart_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+      cartCount = count ?? 0
+    }
+  } catch {
+    // Supabase isn't configured yet (missing env vars) or unreachable — render signed-out.
   }
 
   return (
@@ -1147,15 +1157,17 @@ git commit -m "Add catalog seed data, SQL generator, and product photography"
 
 ### Task 5: Supabase client helpers, middleware, redirect guard
 
+> Note: an earlier draft of this task placed the middleware at `middleware.ts` (repo root) and had both it and the root layout call Supabase unconditionally. Verified against the actual Next.js build: with a `src/app` directory, Next only discovers middleware at `src/middleware.ts` — a root-level file is silently never loaded (no `ƒ Middleware` build output, confirmed empirically). Separately, `npm run dev` plus a real request to `/` throws an **unhandled 500** the moment `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` are unset — which is this repo's exact starting state before the user completes Supabase setup in Task 15 — because `createServerClient` throws synchronously on missing credentials and nothing catches it. Both are fixed below: the middleware moves to `src/middleware.ts`, and both it and the root layout wrap their Supabase calls in try/catch so the site renders signed-out (not a crash) until Supabase is configured.
+
 **Files:**
 - Create: `src/lib/supabase/client.ts`, `src/lib/supabase/server.ts`
-- Create: `middleware.ts`
+- Create: `src/middleware.ts`
 - Create: `src/lib/auth/redirect.ts`, `src/lib/auth/redirect.test.ts`
 - Modify: `src/app/layout.tsx` (switch to the auth-aware version deferred from Task 2)
 
 **Interfaces:**
 - Produces: `createClient()` (browser, in `lib/supabase/client.ts`), `createClient()` (server/async, in `lib/supabase/server.ts`), `getRedirectTarget(value, fallback?): string`.
-- Consumes: `env.NEXT_PUBLIC_SUPABASE_URL`, `env.NEXT_PUBLIC_SUPABASE_ANON_KEY` (from `.env.local`, not present until the user creates their Supabase project — the app still builds and runs without them, Supabase calls just fail at request time).
+- Consumes: `env.NEXT_PUBLIC_SUPABASE_URL`, `env.NEXT_PUBLIC_SUPABASE_ANON_KEY` (from `.env.local`, not present until the user creates their Supabase project). The root layout and middleware catch the resulting error and render/pass through as signed-out; pages that actually need Supabase data (catalog, cart, etc., from later tasks) will still fail until it's configured — only the root layout and middleware, which wrap every request, are hardened here.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1260,7 +1272,9 @@ export async function createClient() {
 }
 ```
 
-- [ ] **Step 6: Write `middleware.ts` to keep sessions fresh**
+- [ ] **Step 6: Write `src/middleware.ts` to keep sessions fresh**
+
+Note the path: `src/middleware.ts`, not a repo-root `middleware.ts` — with a `src/app` directory, Next.js only discovers middleware under `src/`.
 
 ```ts
 import { type NextRequest, NextResponse } from 'next/server'
@@ -1269,26 +1283,30 @@ import { createServerClient } from '@supabase/ssr'
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request })
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll()
+  try {
+    const supabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        cookies: {
+          getAll() {
+            return request.cookies.getAll()
+          },
+          setAll(cookiesToSet) {
+            cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+            response = NextResponse.next({ request })
+            cookiesToSet.forEach(({ name, value, options }) =>
+              response.cookies.set(name, value, options)
+            )
+          },
         },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-          response = NextResponse.next({ request })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          )
-        },
-      },
-    }
-  )
+      }
+    )
 
-  await supabase.auth.getUser()
+    await supabase.auth.getUser()
+  } catch {
+    // Supabase isn't configured yet (missing env vars) or unreachable — let the request through unmodified.
+  }
 
   return response
 }
@@ -1322,18 +1340,25 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
+  let user = null
   let cartCount = 0
-  if (user) {
-    const { count } = await supabase
-      .from('cart_items')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-    cartCount = count ?? 0
+
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser()
+    user = fetchedUser
+
+    if (user) {
+      const { count } = await supabase
+        .from('cart_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+      cartCount = count ?? 0
+    }
+  } catch {
+    // Supabase isn't configured yet (missing env vars) or unreachable — render signed-out.
   }
 
   return (
@@ -1348,15 +1373,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 }
 ```
 
-- [ ] **Step 8: Verify tests and build still pass**
+- [ ] **Step 8: Verify tests, build, and an actual request all succeed**
 
 Run: `npm test && npm run build`
-Expected: all tests PASS. Build succeeds (Supabase calls at request time will fail without real env vars, but that only affects running the dev server, not the build or the unit tests — noted again in Task 15's manual-setup section).
+Expected: all tests PASS, build succeeds.
+
+Then verify the try/catch actually prevents a crash at request time (this is the point of Step 6/7's try/catch — a green build alone doesn't prove it, since static generation never reaches the Supabase call):
+
+Run: `npm run dev` (in the background), then `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/`
+Expected: `200`, not `500` — confirms the root layout renders signed-out instead of throwing when Supabase env vars are unset. Stop the dev server after checking.
 
 - [ ] **Step 9: Commit**
 
 ```bash
-git add src/lib/supabase/client.ts src/lib/supabase/server.ts middleware.ts src/lib/auth/redirect.ts src/lib/auth/redirect.test.ts src/app/layout.tsx
+git add src/lib/supabase/client.ts src/lib/supabase/server.ts src/middleware.ts src/lib/auth/redirect.ts src/lib/auth/redirect.test.ts src/app/layout.tsx
 git commit -m "Add Supabase client/server helpers, session middleware, and redirect guard"
 ```
 
