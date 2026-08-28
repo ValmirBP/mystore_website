@@ -427,6 +427,8 @@ git commit -m "Scaffold Next.js app with Tailwind and Vitest"
 
 ### Task 2: Design tokens, fonts, header, footer
 
+> Note: the design sample used "Big Shoulders Display" for headings, but Next.js 15.5's `next/font/google` does not export that family (verified against the installed package — `next build` fails with "no exported member 'Big_Shoulders_Display'"). This plan uses **Oswald** instead: a condensed, bold uppercase sans with the same industrial/heritage character, and just as available via `next/font/google`. Every other design token (palette, Lora body, IBM Plex Mono) is unchanged.
+
 **Files:**
 - Modify: `src/app/layout.tsx`
 - Create: `src/components/site-header.tsx`, `src/components/site-header.test.tsx`
@@ -606,13 +608,13 @@ Replace `src/app/layout.tsx`:
 
 ```tsx
 import type { Metadata } from 'next'
-import { Big_Shoulders_Display, Lora, IBM_Plex_Mono } from 'next/font/google'
+import { Oswald, Lora, IBM_Plex_Mono } from 'next/font/google'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
 import { createClient } from '@/lib/supabase/server'
 import './globals.css'
 
-const display = Big_Shoulders_Display({
+const display = Oswald({
   subsets: ['latin'],
   weight: ['600', '700'],
   variable: '--font-display',
@@ -658,12 +660,12 @@ Replace `src/app/layout.tsx` with this build-safe version instead:
 
 ```tsx
 import type { Metadata } from 'next'
-import { Big_Shoulders_Display, Lora, IBM_Plex_Mono } from 'next/font/google'
+import { Oswald, Lora, IBM_Plex_Mono } from 'next/font/google'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
 import './globals.css'
 
-const display = Big_Shoulders_Display({
+const display = Oswald({
   subsets: ['latin'],
   weight: ['600', '700'],
   variable: '--font-display',
@@ -1300,13 +1302,13 @@ export const config = {
 
 ```tsx
 import type { Metadata } from 'next'
-import { Big_Shoulders_Display, Lora, IBM_Plex_Mono } from 'next/font/google'
+import { Oswald, Lora, IBM_Plex_Mono } from 'next/font/google'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
 import { createClient } from '@/lib/supabase/server'
 import './globals.css'
 
-const display = Big_Shoulders_Display({
+const display = Oswald({
   subsets: ['latin'],
   weight: ['600', '700'],
   variable: '--font-display',
