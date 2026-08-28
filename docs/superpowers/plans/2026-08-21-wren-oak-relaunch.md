@@ -3592,10 +3592,14 @@ function mockOAuthRedirect(page: import('@playwright/test').Page) {
   // need to prove the button click actually kicks off the OAuth handoff
   // (reaches Supabase's authorize endpoint); they don't need to exercise our
   // own callback route, which would require a real Supabase project anyway.
+  // The intercepted request's URL is on the placeholder Supabase host
+  // (http://127.0.0.1:54321/...), so the Location header must be an
+  // ABSOLUTE url back to the app — a relative "/" would resolve against
+  // that placeholder host instead and fail to connect.
   return page.route('**/auth/v1/authorize**', async (route) => {
     await route.fulfill({
       status: 302,
-      headers: { location: '/' },
+      headers: { location: 'http://localhost:3000/' },
     })
   })
 }
