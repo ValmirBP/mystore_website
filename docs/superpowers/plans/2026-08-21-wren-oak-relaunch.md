@@ -2456,6 +2456,8 @@ Task 10's final commit includes these two files — see Task 10 Step 8. (Keeping
 
 ### Task 10: Cart logic — guest localStorage cart, totals, server actions, Add to Cart button
 
+> Note: every mutating Supabase call in `src/lib/cart/actions.ts` below checks its returned `error` and throws if present (matching `getCart`'s existing pattern) — an earlier draft left `addToCart`/`updateCartItemQuantity`/`removeCartItem`/`mergeLocalCartIntoAccount` unchecked, so a Postgrest-level failure (RLS denial, a unique-constraint race from a double-click) would fail silently: no write, no error, `AddToCartButton` still shows "Added ✓". `AddToCartButton` below also wraps both its authenticated and guest branches in try/catch, showing an inline error message on failure instead of leaving the button in a silently-wrong state.
+
 **Files:**
 - Create: `src/lib/cart/totals.ts`, `src/lib/cart/totals.test.ts`
 - Create: `src/lib/cart/local-cart.ts`, `src/lib/cart/local-cart.test.ts`
@@ -2656,20 +2658,25 @@ async function requireUserId() {
 
 export async function addToCart(productId: string, quantity: number): Promise<void> {
   const { supabase, userId } = await requireUserId()
-  const { data: existing } = await supabase
+  const { data: existing, error: selectError } = await supabase
     .from('cart_items')
     .select('id, quantity')
     .eq('user_id', userId)
     .eq('product_id', productId)
     .maybeSingle()
+  if (selectError) throw selectError
 
   if (existing) {
-    await supabase
+    const { error } = await supabase
       .from('cart_items')
       .update({ quantity: existing.quantity + quantity })
       .eq('id', existing.id)
+    if (error) throw error
   } else {
-    await supabase.from('cart_items').insert({ user_id: userId, product_id: productId, quantity })
+    const { error } = await supabase
+      .from('cart_items')
+      .insert({ user_id: userId, product_id: productId, quantity })
+    if (error) throw error
   }
   revalidatePath('/cart')
 }
@@ -2677,16 +2684,31 @@ export async function addToCart(productId: string, quantity: number): Promise<vo
 export async function updateCartItemQuantity(itemId: string, quantity: number): Promise<void> {
   const { supabase, userId } = await requireUserId()
   if (quantity <= 0) {
-    await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+    const { error } = await supabase
+      .from('cart_items')
+      .delete()
+      .eq('id', itemId)
+      .eq('user_id', userId)
+    if (error) throw error
   } else {
-    await supabase.from('cart_items').update({ quantity }).eq('id', itemId).eq('user_id', userId)
+    const { error } = await supabase
+      .from('cart_items')
+      .update({ quantity })
+      .eq('id', itemId)
+      .eq('user_id', userId)
+    if (error) throw error
   }
   revalidatePath('/cart')
 }
 
 export async function removeCartItem(itemId: string): Promise<void> {
   const { supabase, userId } = await requireUserId()
-  await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+  const { error } = await supabase
+    .from('cart_items')
+    .delete()
+    .eq('id', itemId)
+    .eq('user_id', userId)
+  if (error) throw error
   revalidatePath('/cart')
 }
 
@@ -2696,21 +2718,25 @@ export async function mergeLocalCartIntoAccount(
   if (items.length === 0) return
   const { supabase, userId } = await requireUserId()
   for (const item of items) {
-    const { data: existing } = await supabase
+    const { data: existing, error: selectError } = await supabase
       .from('cart_items')
       .select('id, quantity')
       .eq('user_id', userId)
       .eq('product_id', item.productId)
       .maybeSingle()
+    if (selectError) throw selectError
+
     if (existing) {
-      await supabase
+      const { error } = await supabase
         .from('cart_items')
         .update({ quantity: existing.quantity + item.quantity })
         .eq('id', existing.id)
+      if (error) throw error
     } else {
-      await supabase
+      const { error } = await supabase
         .from('cart_items')
         .insert({ user_id: userId, product_id: item.productId, quantity: item.quantity })
+      if (error) throw error
     }
   }
   revalidatePath('/cart')
@@ -2765,16 +2791,29 @@ export function AddToCartButton({
 }) {
   const router = useRouter()
   const [quantity, setQuantity] = useState(1)
-  const [status, setStatus] = useState<'idle' | 'added'>('idle')
+  const [status, setStatus] = useState<'idle' | 'added' | 'error'>('idle')
 
   async function handleAdd() {
     if (isAuthenticated) {
-      await addToCart(product.id, quantity)
-      router.refresh()
+      try {
+        await addToCart(product.id, quantity)
+        router.refresh()
+        setStatus('added')
+      } catch {
+        // The account-backed cart write failed (expired session, transient
+        // Supabase error, etc.) — surface it instead of leaving the button
+        // silently unresponsive.
+        setStatus('error')
+      }
     } else {
-      writeLocalCart(addLocalItem(readLocalCart(), product.id, quantity))
+      try {
+        writeLocalCart(addLocalItem(readLocalCart(), product.id, quantity))
+        setStatus('added')
+      } catch {
+        // localStorage unavailable (private browsing, storage disabled, quota exceeded).
+        setStatus('error')
+      }
     }
-    setStatus('added')
   }
 
   return (
@@ -2798,6 +2837,9 @@ export function AddToCartButton({
       >
         {status === 'added' ? 'Added ✓' : 'Add to cart'}
       </button>
+      {status === 'error' ? (
+        <span className="text-sm text-ink-soft">Couldn&apos;t add to cart — try again.</span>
+      ) : null}
     </div>
   )
 }
@@ -2941,16 +2983,31 @@ export async function updateCartItemQuantity(itemId: string, formData: FormData)
   const quantity = Number(formData.get('quantity') ?? 0)
   const { supabase, userId } = await requireUserId()
   if (quantity <= 0) {
-    await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+    const { error } = await supabase
+      .from('cart_items')
+      .delete()
+      .eq('id', itemId)
+      .eq('user_id', userId)
+    if (error) throw error
   } else {
-    await supabase.from('cart_items').update({ quantity }).eq('id', itemId).eq('user_id', userId)
+    const { error } = await supabase
+      .from('cart_items')
+      .update({ quantity })
+      .eq('id', itemId)
+      .eq('user_id', userId)
+    if (error) throw error
   }
   revalidatePath('/cart')
 }
 
 export async function removeCartItem(itemId: string, _formData: FormData): Promise<void> {
   const { supabase, userId } = await requireUserId()
-  await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+  const { error } = await supabase
+    .from('cart_items')
+    .delete()
+    .eq('id', itemId)
+    .eq('user_id', userId)
+  if (error) throw error
   revalidatePath('/cart')
 }
 ```

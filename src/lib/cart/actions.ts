@@ -14,20 +14,25 @@ async function requireUserId() {
 
 export async function addToCart(productId: string, quantity: number): Promise<void> {
   const { supabase, userId } = await requireUserId()
-  const { data: existing } = await supabase
+  const { data: existing, error: selectError } = await supabase
     .from('cart_items')
     .select('id, quantity')
     .eq('user_id', userId)
     .eq('product_id', productId)
     .maybeSingle()
+  if (selectError) throw selectError
 
   if (existing) {
-    await supabase
+    const { error } = await supabase
       .from('cart_items')
       .update({ quantity: existing.quantity + quantity })
       .eq('id', existing.id)
+    if (error) throw error
   } else {
-    await supabase.from('cart_items').insert({ user_id: userId, product_id: productId, quantity })
+    const { error } = await supabase
+      .from('cart_items')
+      .insert({ user_id: userId, product_id: productId, quantity })
+    if (error) throw error
   }
   revalidatePath('/cart')
 }
@@ -35,16 +40,31 @@ export async function addToCart(productId: string, quantity: number): Promise<vo
 export async function updateCartItemQuantity(itemId: string, quantity: number): Promise<void> {
   const { supabase, userId } = await requireUserId()
   if (quantity <= 0) {
-    await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+    const { error } = await supabase
+      .from('cart_items')
+      .delete()
+      .eq('id', itemId)
+      .eq('user_id', userId)
+    if (error) throw error
   } else {
-    await supabase.from('cart_items').update({ quantity }).eq('id', itemId).eq('user_id', userId)
+    const { error } = await supabase
+      .from('cart_items')
+      .update({ quantity })
+      .eq('id', itemId)
+      .eq('user_id', userId)
+    if (error) throw error
   }
   revalidatePath('/cart')
 }
 
 export async function removeCartItem(itemId: string): Promise<void> {
   const { supabase, userId } = await requireUserId()
-  await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+  const { error } = await supabase
+    .from('cart_items')
+    .delete()
+    .eq('id', itemId)
+    .eq('user_id', userId)
+  if (error) throw error
   revalidatePath('/cart')
 }
 
@@ -54,21 +74,25 @@ export async function mergeLocalCartIntoAccount(
   if (items.length === 0) return
   const { supabase, userId } = await requireUserId()
   for (const item of items) {
-    const { data: existing } = await supabase
+    const { data: existing, error: selectError } = await supabase
       .from('cart_items')
       .select('id, quantity')
       .eq('user_id', userId)
       .eq('product_id', item.productId)
       .maybeSingle()
+    if (selectError) throw selectError
+
     if (existing) {
-      await supabase
+      const { error } = await supabase
         .from('cart_items')
         .update({ quantity: existing.quantity + item.quantity })
         .eq('id', existing.id)
+      if (error) throw error
     } else {
-      await supabase
+      const { error } = await supabase
         .from('cart_items')
         .insert({ user_id: userId, product_id: item.productId, quantity: item.quantity })
+      if (error) throw error
     }
   }
   revalidatePath('/cart')

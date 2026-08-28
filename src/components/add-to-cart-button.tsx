@@ -30,8 +30,13 @@ export function AddToCartButton({
         setStatus('error')
       }
     } else {
-      writeLocalCart(addLocalItem(readLocalCart(), product.id, quantity))
-      setStatus('added')
+      try {
+        writeLocalCart(addLocalItem(readLocalCart(), product.id, quantity))
+        setStatus('added')
+      } catch {
+        // localStorage unavailable (private browsing, storage disabled, quota exceeded).
+        setStatus('error')
+      }
     }
   }
 
