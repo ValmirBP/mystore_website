@@ -1,0 +1,101 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { createClient } from '@/lib/supabase/server'
+
+async function requireUserId() {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+  return { supabase, userId: user.id }
+}
+
+export async function addToCart(productId: string, quantity: number): Promise<void> {
+  const { supabase, userId } = await requireUserId()
+  const { data: existing } = await supabase
+    .from('cart_items')
+    .select('id, quantity')
+    .eq('user_id', userId)
+    .eq('product_id', productId)
+    .maybeSingle()
+
+  if (existing) {
+    await supabase
+      .from('cart_items')
+      .update({ quantity: existing.quantity + quantity })
+      .eq('id', existing.id)
+  } else {
+    await supabase.from('cart_items').insert({ user_id: userId, product_id: productId, quantity })
+  }
+  revalidatePath('/cart')
+}
+
+export async function updateCartItemQuantity(itemId: string, quantity: number): Promise<void> {
+  const { supabase, userId } = await requireUserId()
+  if (quantity <= 0) {
+    await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+  } else {
+    await supabase.from('cart_items').update({ quantity }).eq('id', itemId).eq('user_id', userId)
+  }
+  revalidatePath('/cart')
+}
+
+export async function removeCartItem(itemId: string): Promise<void> {
+  const { supabase, userId } = await requireUserId()
+  await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', userId)
+  revalidatePath('/cart')
+}
+
+export async function mergeLocalCartIntoAccount(
+  items: { productId: string; quantity: number }[]
+): Promise<void> {
+  if (items.length === 0) return
+  const { supabase, userId } = await requireUserId()
+  for (const item of items) {
+    const { data: existing } = await supabase
+      .from('cart_items')
+      .select('id, quantity')
+      .eq('user_id', userId)
+      .eq('product_id', item.productId)
+      .maybeSingle()
+    if (existing) {
+      await supabase
+        .from('cart_items')
+        .update({ quantity: existing.quantity + item.quantity })
+        .eq('id', existing.id)
+    } else {
+      await supabase
+        .from('cart_items')
+        .insert({ user_id: userId, product_id: item.productId, quantity: item.quantity })
+    }
+  }
+  revalidatePath('/cart')
+}
+
+export type CartRow = {
+  id: string
+  quantity: number
+  product: { id: string; slug: string; name: string; priceCents: number; imageUrl: string }
+}
+
+export async function getCart(): Promise<CartRow[]> {
+  const { supabase, userId } = await requireUserId()
+  const { data, error } = await supabase
+    .from('cart_items')
+    .select('id, quantity, products(id, slug, name, price_cents, image_url)')
+    .eq('user_id', userId)
+  if (error) throw error
+  return (data ?? []).map((row: any) => ({
+    id: row.id,
+    quantity: row.quantity,
+    product: {
+      id: row.products.id,
+      slug: row.products.slug,
+      name: row.products.name,
+      priceCents: row.products.price_cents,
+      imageUrl: row.products.image_url,
+    },
+  }))
+}
