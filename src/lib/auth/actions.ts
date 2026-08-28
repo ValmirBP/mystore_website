@@ -18,9 +18,13 @@ export async function signInWithEmail(
   const errors = validateLoginForm({ email, password })
   if (Object.keys(errors).length > 0) return { errors }
 
-  const supabase = await createClient()
-  const { error } = await supabase.auth.signInWithPassword({ email, password })
-  if (error) return { errors: { form: 'Incorrect email or password.' } }
+  try {
+    const supabase = await createClient()
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) return { errors: { form: 'Incorrect email or password.' } }
+  } catch {
+    return { errors: { form: 'Sign-in is not available right now. Try again shortly.' } }
+  }
 
   redirect(redirectTo)
 }
@@ -37,13 +41,17 @@ export async function signUpWithEmail(
   const errors = validateSignupForm({ name, email, password })
   if (Object.keys(errors).length > 0) return { errors }
 
-  const supabase = await createClient()
-  const { error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: { data: { full_name: name } },
-  })
-  if (error) return { errors: { form: error.message } }
+  try {
+    const supabase = await createClient()
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: name } },
+    })
+    if (error) return { errors: { form: error.message } }
+  } catch {
+    return { errors: { form: 'Sign-up is not available right now. Try again shortly.' } }
+  }
 
   redirect(redirectTo)
 }
@@ -52,18 +60,27 @@ async function signInWithOAuthProvider(
   provider: 'facebook' | 'google',
   redirectTo: string
 ): Promise<AuthActionState | void> {
-  const supabase = await createClient()
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider,
-    options: {
-      redirectTo: `${siteUrl}/auth/callback?redirect=${encodeURIComponent(redirectTo)}`,
-    },
-  })
-  if (error || !data.url) {
-    return { errors: { form: `${provider === 'facebook' ? 'Facebook' : 'Google'} login is not configured yet.` } }
+  const providerLabel = provider === 'facebook' ? 'Facebook' : 'Google'
+  let url: string
+
+  try {
+    const supabase = await createClient()
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: `${siteUrl}/auth/callback?redirect=${encodeURIComponent(redirectTo)}`,
+      },
+    })
+    if (error || !data.url) {
+      return { errors: { form: `${providerLabel} login is not configured yet.` } }
+    }
+    url = data.url
+  } catch {
+    return { errors: { form: `${providerLabel} login is not configured yet.` } }
   }
-  redirect(data.url)
+
+  redirect(url)
 }
 
 export async function signInWithFacebook(redirectTo: string): Promise<AuthActionState | void> {
@@ -75,7 +92,11 @@ export async function signInWithGoogle(redirectTo: string): Promise<AuthActionSt
 }
 
 export async function signOut(): Promise<void> {
-  const supabase = await createClient()
-  await supabase.auth.signOut()
+  try {
+    const supabase = await createClient()
+    await supabase.auth.signOut()
+  } catch {
+    // Supabase isn't configured yet — nothing to sign out of.
+  }
   redirect('/')
 }

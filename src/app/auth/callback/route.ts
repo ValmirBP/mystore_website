@@ -8,8 +8,12 @@ export async function GET(request: Request) {
   const redirectTo = getRedirectTarget(searchParams.get('redirect') ?? undefined)
 
   if (code) {
-    const supabase = await createClient()
-    await supabase.auth.exchangeCodeForSession(code)
+    try {
+      const supabase = await createClient()
+      await supabase.auth.exchangeCodeForSession(code)
+    } catch {
+      return NextResponse.redirect(`${origin}/login`)
+    }
   }
 
   return NextResponse.redirect(`${origin}${redirectTo}`)
