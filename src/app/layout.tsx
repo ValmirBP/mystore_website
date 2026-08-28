@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Oswald, Lora, IBM_Plex_Mono } from 'next/font/google'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
+import { createClient } from '@/lib/supabase/server'
 import './globals.css'
 
 const display = Oswald({
@@ -17,11 +18,25 @@ export const metadata: Metadata = {
   description: 'Considered goods for a whole life — clothing, furniture, toys, and automotive.',
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  let cartCount = 0
+  if (user) {
+    const { count } = await supabase
+      .from('cart_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+    cartCount = count ?? 0
+  }
+
   return (
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body className="flex min-h-screen flex-col font-body">
-        <SiteHeader isAuthenticated={false} cartCount={0} />
+        <SiteHeader isAuthenticated={Boolean(user)} cartCount={cartCount} />
         <div className="flex-1">{children}</div>
         <SiteFooter />
       </body>
