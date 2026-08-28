@@ -84,7 +84,9 @@ Visit http://localhost:3000.
 ## Testing
 
     npm test          # Vitest unit tests
-    npm run test:e2e  # Playwright E2E — needs a configured Supabase project (step 2)
+    npm run test:e2e  # Playwright E2E — the catalog/checkout scenarios need a configured
+                      # Supabase project (step 2); the redirect and OAuth-mocked scenarios
+                      # pass without one
 
 ## Project structure
 
