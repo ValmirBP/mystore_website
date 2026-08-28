@@ -3031,16 +3031,33 @@ export function CartSync() {
     const localItems = readLocalCart()
     if (localItems.length === 0) return
 
-    const supabase = createClient()
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (!user) return
-      mergeLocalCartIntoAccount(localItems).then(() => clearLocalCart())
-    })
+    try {
+      const supabase = createClient()
+      supabase.auth
+        .getUser()
+        .then(({ data: { user } }) => {
+          if (!user) return
+          return mergeLocalCartIntoAccount(localItems).then(() => clearLocalCart())
+        })
+        .catch(() => {
+          // Merge failed (expired session, transient Supabase error, RLS
+          // hiccup, etc.) — leave the local cart alone so the next mount
+          // retries. CartSync mounts on every route via the root layout, so
+          // this must never surface as an unhandled rejection / crash.
+        })
+    } catch {
+      // createClient() throws synchronously if Supabase env vars are missing
+      // (see src/lib/supabase/client.ts). Same reasoning as above: this runs
+      // on every page for every visitor, so a misconfiguration here must not
+      // break the app.
+    }
   }, [])
 
   return null
 }
 ```
+
+Note: this mirrors the try/catch + `.catch()` pattern already established for `src/app/layout.tsx` and `src/middleware.ts` (Task 5) — `<CartSync>` mounts on every route via the root layout, so an unguarded `createClient()`/`getUser()` here is the same recurring bug class.
 
 - [ ] **Step 4: Mount `<CartSync>` in the root layout**
 
