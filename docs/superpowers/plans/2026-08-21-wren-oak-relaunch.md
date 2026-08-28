@@ -3089,6 +3089,8 @@ git commit -m "Add cart page and merge guest cart into account on login"
 
 ### Task 12: Checkout, order placement, order confirmation
 
+> Note: `src/app/checkout/page.tsx`'s auth check below wraps `createClient()`/`getUser()` in try/catch, failing closed (treated as signed out → redirected to login) if Supabase is unreachable. An earlier draft left this unguarded — harmless in isolation (an unhandled throw here still keeps unauthenticated visitors out, just with a 500 instead of a clean redirect), but Task 14 found it also broke Playwright's E2E suite: the checkout-redirect scenario expects a clean redirect, not a crash. `redirect(...)` still stays outside the try/catch, same reasoning as every other guarded action in this plan.
+
 **Files:**
 - Create: `src/lib/orders/validate.ts`, `src/lib/orders/validate.test.ts`
 - Create: `src/lib/orders/actions.ts`
@@ -3277,10 +3279,16 @@ import { createClient } from '@/lib/supabase/server'
 import { CheckoutForm } from '@/components/checkout-form'
 
 export default async function CheckoutPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  let user = null
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser()
+    user = fetchedUser
+  } catch {
+    // Supabase isn't configured/reachable — fail closed: treat as signed out.
+  }
   if (!user) redirect('/login?redirect=/checkout')
 
   return (
@@ -3493,6 +3501,8 @@ git commit -m "Rewrite About/Contact copy and add a lint test against generic pl
 
 - [ ] **Step 1: Write `playwright.config.ts`**
 
+Note: `webServer.url` is Playwright's *startup health check* — it polls that URL until it gets a 2xx before running any test. It's pointed at `/about` rather than `/` because `/` calls `getFeaturedProducts()` (Supabase), which 500s until a real Supabase project exists — that would block Playwright from ever starting, failing every test (including the OAuth-mocked ones that don't need a database at all), not just the ones that genuinely need real catalog data. `/about` is a static page with no Supabase dependency, so it's a reliable "the server is up" signal. `use.baseURL` is unrelated to this and still points at the plain origin, so `page.goto('/')` and friends in the specs below work exactly as written.
+
 ```ts
 import { defineConfig, devices } from '@playwright/test'
 
@@ -3502,7 +3512,7 @@ export default defineConfig({
   retries: 0,
   webServer: {
     command: 'npm run dev',
-    url: 'http://localhost:3000',
+    url: 'http://localhost:3000/about',
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },
