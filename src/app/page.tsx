@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { HeroCarousel } from '@/components/hero-carousel'
 import { ProductCard } from '@/components/product-card'
-import { getFeaturedProducts } from '@/lib/data/products'
+import { getFeaturedProducts, type Product } from '@/lib/data/products'
 
 const HERO_SLIDES = [
   { src: '/images/hero/storefront.jpg', alt: 'Wren & Oak flagship interior', caption: 'Flagship, front room' },
@@ -11,7 +11,12 @@ const HERO_SLIDES = [
 ]
 
 export default async function HomePage() {
-  const featured = await getFeaturedProducts(4)
+  let featured: Product[] = []
+  try {
+    featured = await getFeaturedProducts(4)
+  } catch {
+    // Supabase isn't configured/reachable — show the hero without featured products.
+  }
 
   return (
     <main>
@@ -35,14 +40,16 @@ export default async function HomePage() {
         <HeroCarousel slides={HERO_SLIDES} />
       </section>
 
-      <section className="mx-auto max-w-6xl px-6 py-16">
-        <h2 className="mb-8 font-display text-3xl uppercase">New arrivals</h2>
-        <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
-          {featured.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      </section>
+      {featured.length > 0 && (
+        <section className="mx-auto max-w-6xl px-6 py-16">
+          <h2 className="mb-8 font-display text-3xl uppercase">New arrivals</h2>
+          <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
+            {featured.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+        </section>
+      )}
     </main>
   )
 }

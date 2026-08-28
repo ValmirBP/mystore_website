@@ -75,6 +75,12 @@ export async function getFeaturedProducts(limit = 4): Promise<Product[]> {
     .select(PRODUCT_COLUMNS)
     .order('rating', { ascending: false })
     .limit(limit)
+    // The home page already degrades gracefully (see src/app/page.tsx) when this
+    // query fails, but postgrest-js retries idempotent GETs up to 3x with
+    // exponential backoff (1s+2s+4s ≈ 7s) by default. That backoff would still
+    // make the home page hang for ~7s whenever Supabase is unreachable, so it's
+    // disabled here — an unreachable host should fail fast, not slow-fail.
+    .retry(false)
   if (error) throw error
   return (data ?? []).map(mapProductRow)
 }

@@ -1,19 +1,16 @@
 import { test, expect } from '@playwright/test'
 
 function mockOAuthRedirect(page: import('@playwright/test').Page) {
-  return Promise.all([
-    page.route('**/auth/v1/authorize**', async (route) => {
-      const url = new URL(route.request().url())
-      const redirectTo = url.searchParams.get('redirect_to') ?? '/'
-      await route.fulfill({
-        status: 302,
-        headers: { location: `${redirectTo}?code=mock-oauth-code` },
-      })
-    }),
-    page.route('**/auth/callback**', async (route) => {
-      await route.fulfill({ status: 302, headers: { location: '/' } })
-    }),
-  ])
+  // The intercepted request's URL is on the placeholder Supabase host
+  // (http://127.0.0.1:54321/...), so the Location header must be an
+  // ABSOLUTE url back to the app — a relative "/" would resolve against
+  // that placeholder host instead and fail to connect.
+  return page.route('**/auth/v1/authorize**', async (route) => {
+    await route.fulfill({
+      status: 302,
+      headers: { location: 'http://localhost:3000/' },
+    })
+  })
 }
 
 test('scenario 5: Facebook login button starts the OAuth handoff', async ({ page }) => {

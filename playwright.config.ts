@@ -9,6 +9,10 @@ export default defineConfig({
     url: 'http://localhost:3000/about',
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'e2e-placeholder-anon-key',
+    },
   },
   use: {
     baseURL: 'http://localhost:3000',
