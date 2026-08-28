@@ -19,18 +19,25 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
+  let user = null
   let cartCount = 0
-  if (user) {
-    const { count } = await supabase
-      .from('cart_items')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-    cartCount = count ?? 0
+
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser()
+    user = fetchedUser
+
+    if (user) {
+      const { count } = await supabase
+        .from('cart_items')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+      cartCount = count ?? 0
+    }
+  } catch {
+    // Supabase isn't configured yet (missing env vars) or unreachable — render signed-out.
   }
 
   return (
