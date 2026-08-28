@@ -8,6 +8,7 @@ describe('SiteHeader', () => {
     ;['Clothing', 'Furniture', 'Toys', 'Automotive'].forEach((label) => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     })
+    expect(screen.getByRole('navigation', { name: /departments/i })).not.toHaveAttribute('aria-hidden', 'true')
   })
 
   it('shows Log in when signed out and Account when signed in', () => {
