@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Oswald, Lora, IBM_Plex_Mono } from 'next/font/google'
 import { SiteHeader } from '@/components/site-header'
 import { SiteFooter } from '@/components/site-footer'
+import { CartSync } from '@/components/cart-sync'
 import { createClient } from '@/lib/supabase/server'
 import './globals.css'
 
@@ -43,6 +44,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body className="flex min-h-screen flex-col font-body">
+        <CartSync />
         <SiteHeader isAuthenticated={Boolean(user)} cartCount={cartCount} />
         <div className="flex-1">{children}</div>
         <SiteFooter />

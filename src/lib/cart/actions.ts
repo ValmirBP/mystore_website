@@ -37,7 +37,8 @@ export async function addToCart(productId: string, quantity: number): Promise<vo
   revalidatePath('/cart')
 }
 
-export async function updateCartItemQuantity(itemId: string, quantity: number): Promise<void> {
+export async function updateCartItemQuantity(itemId: string, formData: FormData): Promise<void> {
+  const quantity = Number(formData.get('quantity') ?? 0)
   const { supabase, userId } = await requireUserId()
   if (quantity <= 0) {
     const { error } = await supabase
@@ -57,7 +58,7 @@ export async function updateCartItemQuantity(itemId: string, quantity: number): 
   revalidatePath('/cart')
 }
 
-export async function removeCartItem(itemId: string): Promise<void> {
+export async function removeCartItem(itemId: string, _formData: FormData): Promise<void> {
   const { supabase, userId } = await requireUserId()
   const { error } = await supabase
     .from('cart_items')
