@@ -26,7 +26,7 @@ export function SiteHeader({
         <Link href="/" className="font-display text-2xl uppercase tracking-tight">
           Wren &amp; Oak
         </Link>
-        <nav className="hidden gap-8 text-sm uppercase tracking-wide md:flex" aria-label="Departments" aria-hidden="true">
+        <nav className="hidden gap-8 text-sm uppercase tracking-wide md:flex" aria-label="Departments">
           {NAV_LINKS.map((link) => (
             <Link key={link.href} href={link.href} className="hover:opacity-60">
               {link.label}

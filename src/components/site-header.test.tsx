@@ -23,6 +23,6 @@ describe('SiteHeader', () => {
     expect(screen.getAllByText(/Cart · 2/).length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: /menu/i }))
-    expect(screen.getByRole('navigation', { name: /departments/i })).toBeInTheDocument()
+    expect(document.getElementById('mobile-menu')).toBeInTheDocument()
   })
 })
