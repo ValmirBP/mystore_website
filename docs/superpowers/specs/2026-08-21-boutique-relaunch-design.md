@@ -10,7 +10,7 @@ imagens/textos têm cara de placeholder genérico.
 
 Objetivo deste relançamento: transformar isso numa aplicação full-stack que
 pareça uma loja real — com autenticação de verdade (email/senha + login com
-Facebook), catálogo e carrinho persistidos em banco de dados, visual moderno
+Facebook e Google), catálogo e carrinho persistidos em banco de dados, visual moderno
 de boutique, conteúdo sem cara de IA, e testes automatizados. Tudo usando
 serviços com camada gratuita.
 
@@ -24,7 +24,7 @@ serviços com camada gratuita.
 - **Dados + Auth:** Supabase (Postgres gerenciado + Supabase Auth), free
   tier.
   - Auth por email/senha nativo do Supabase.
-  - Login social via provider Facebook do Supabase Auth (OAuth).
+  - Login social via providers Facebook e Google do Supabase Auth (OAuth).
   - Row Level Security (RLS) em todas as tabelas que guardam dado de
     usuário (carrinho, pedidos).
 - **Testes:** Vitest (unitário) + Playwright (E2E).
@@ -32,7 +32,7 @@ serviços com camada gratuita.
 
 ### Configuração que só o usuário pode fazer
 
-Duas dependências externas exigem login/conta de terceiros que não posso
+Três dependências externas exigem login/conta de terceiros que não posso
 criar em nome do usuário:
 
 1. **Projeto Supabase** — criar um projeto gratuito no
@@ -46,10 +46,17 @@ criar em nome do usuário:
    na aba Authentication → Providers → Facebook do painel do Supabase (não
    no código). O README novo vai ter o passo a passo exato, incluindo a URL
    de redirect a cadastrar no app do Meta.
+3. **Credenciais OAuth no Google Cloud Console** — criar um projeto em
+   [console.cloud.google.com](https://console.cloud.google.com), configurar
+   a tela de consentimento OAuth, e criar um "OAuth client ID" (tipo Web
+   application) para pegar Client ID + Client Secret, colados na aba
+   Authentication → Providers → Google do painel do Supabase. Mesmo padrão
+   do Facebook: URL de redirect do Supabase cadastrada no console do
+   Google, credenciais coladas no Supabase, nunca no código.
 
-Sem essas duas contas configuradas, o app builda e roda, mas login por
-email funciona e login por Facebook não (o botão existe, mas retorna erro
-de configuração — comportamento esperado até o usuário configurar).
+Sem essas três contas configuradas, o app builda e roda, mas só o login por
+email funciona — os botões de Facebook e Google existem, mas retornam erro
+de configuração (comportamento esperado até o usuário configurar cada um).
 
 ## Modelo de dados (Supabase / Postgres)
 
@@ -120,7 +127,7 @@ do escopo).
   se não logado); formulário de endereço de entrega, resumo do pedido,
   botão "Place order" grava em `orders`/`order_items` e limpa o carrinho.
 - `/order-confirmation/[id]` — confirmação pós-compra.
-- `/login`, `/signup` — email/senha + botão "Continue with Facebook".
+- `/login`, `/signup` — email/senha + botões "Continue with Facebook" e "Continue with Google".
 - `/about`, `/contact` — mantidas, conteúdo reescrito.
 
 Navegar o catálogo inteiro continua livre, sem login — login só é exigido
@@ -150,6 +157,8 @@ no checkout, como já validado.
   4. Adicionar produto ao carrinho → checkout → confirmação de pedido.
   5. Fluxo de login via Facebook mockado (interceptando o provider OAuth,
      já que não há credenciais reais do Meta em CI).
+  6. Fluxo de login via Google mockado (mesmo princípio, sem credenciais
+     reais do Google Cloud em CI).
 
 ## Fora do escopo
 
@@ -162,4 +171,4 @@ no checkout, como já validado.
 
 Atualizado ao final do projeto para descrever a stack nova (Next.js,
 Supabase, Tailwind, Vitest/Playwright), como rodar localmente, e os passos
-de configuração de Supabase/Meta listados acima.
+de configuração de Supabase/Meta/Google listados acima.

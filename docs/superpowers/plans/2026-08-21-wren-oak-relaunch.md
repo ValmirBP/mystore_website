@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace the static HTML/CSS `myStore/` site with a full-stack Next.js + Supabase boutique ("Wren & Oak") that has real email/Facebook auth, a database-backed catalog and cart, a checkout flow (no real payment), automated tests, and a rewritten README.
+**Goal:** Replace the static HTML/CSS `myStore/` site with a full-stack Next.js + Supabase boutique ("Wren & Oak") that has real email/Facebook/Google auth, a database-backed catalog and cart, a checkout flow (no real payment), automated tests, and a rewritten README.
 
 **Architecture:** Next.js App Router (TypeScript, React Server Components) talks directly to Supabase (Postgres + Auth) from server code using `@supabase/ssr`. Pages that only read data (catalog, product detail) are Server Components; mutations (cart, checkout, auth) go through Server Actions. A thin client-side "guest cart" backed by `localStorage` lets people shop before they have an account; it merges into their real Supabase cart the moment they log in. All product photography is real, licensed stock photography downloaded once and committed to `public/images/`, not fetched live.
 
@@ -18,7 +18,7 @@
 - Product photos are downloaded once and committed as static files under `public/images/` — no runtime calls to Unsplash/Pexels. (spec: Marca e conteúdo)
 - Brand name is "Wren & Oak", wordmark is plain text/typography, never a generated logo image. (spec: Marca e conteúdo)
 - No wishlist, reviews, or search. (spec: Fora do escopo)
-- Two things require the user's own accounts and cannot be done by an implementer: creating the Supabase project, and creating the Meta for Developers app for Facebook Login. Both are documented with exact steps in the README (Task 15) rather than performed in code.
+- Three things require the user's own accounts and cannot be done by an implementer: creating the Supabase project, creating the Meta for Developers app for Facebook Login, and creating OAuth client credentials in Google Cloud Console for Google Login. All three are documented with exact steps in the README (Task 15) rather than performed in code.
 
 ---
 
@@ -68,7 +68,7 @@ src/
     cart-sync.tsx
     login-form.tsx
     signup-form.tsx
-    facebook-login-button.tsx
+    oauth-login-button.tsx
     checkout-form.tsx
 
   lib/
@@ -101,7 +101,7 @@ public/
 
 e2e/
   catalog-and-checkout.spec.ts
-  facebook-login.spec.ts
+  oauth-login.spec.ts
 
 README.md                        (rewritten in Task 15)
 myStore/                         (deleted in Task 15)
@@ -1360,18 +1360,18 @@ git commit -m "Add Supabase client/server helpers, session middleware, and redir
 
 ---
 
-### Task 6: Auth — validation, server actions, login/signup pages, Facebook button
+### Task 6: Auth — validation, server actions, login/signup pages, Facebook + Google buttons
 
 **Files:**
 - Create: `src/lib/auth/validation.ts`, `src/lib/auth/validation.test.ts`
 - Create: `src/lib/auth/actions.ts`
-- Create: `src/components/login-form.tsx`, `src/components/signup-form.tsx`, `src/components/facebook-login-button.tsx`
+- Create: `src/components/login-form.tsx`, `src/components/signup-form.tsx`, `src/components/oauth-login-button.tsx`
 - Create: `src/app/login/page.tsx`, `src/app/signup/page.tsx`
 - Create: `src/app/auth/callback/route.ts`
 
 **Interfaces:**
 - Consumes: `getRedirectTarget` (Task 5).
-- Produces: `signInWithEmail(formData)`, `signUpWithEmail(formData)`, `signInWithFacebook(redirectTo)`, `signOut()` — all `'use server'`, all consumed later by `<CartSync>` (Task 11) indirectly through the same Supabase session.
+- Produces: `signInWithEmail(formData)`, `signUpWithEmail(formData)`, `signInWithFacebook(redirectTo)`, `signInWithGoogle(redirectTo)`, `signOut()` — all `'use server'`, all consumed later by `<CartSync>` (Task 11) indirectly through the same Supabase session.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1515,19 +1515,30 @@ export async function signUpWithEmail(
   redirect(redirectTo)
 }
 
-export async function signInWithFacebook(redirectTo: string): Promise<AuthActionState | void> {
+async function signInWithOAuthProvider(
+  provider: 'facebook' | 'google',
+  redirectTo: string
+): Promise<AuthActionState | void> {
   const supabase = await createClient()
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'
   const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: 'facebook',
+    provider,
     options: {
       redirectTo: `${siteUrl}/auth/callback?redirect=${encodeURIComponent(redirectTo)}`,
     },
   })
   if (error || !data.url) {
-    return { errors: { form: 'Facebook login is not configured yet.' } }
+    return { errors: { form: `${provider === 'facebook' ? 'Facebook' : 'Google'} login is not configured yet.` } }
   }
   redirect(data.url)
+}
+
+export async function signInWithFacebook(redirectTo: string): Promise<AuthActionState | void> {
+  return signInWithOAuthProvider('facebook', redirectTo)
+}
+
+export async function signInWithGoogle(redirectTo: string): Promise<AuthActionState | void> {
+  return signInWithOAuthProvider('google', redirectTo)
 }
 
 export async function signOut(): Promise<void> {
@@ -1546,7 +1557,7 @@ export async function signOut(): Promise<void> {
 
 import { useActionState } from 'react'
 import { signInWithEmail, type AuthActionState } from '@/lib/auth/actions'
-import { FacebookLoginButton } from '@/components/facebook-login-button'
+import { OAuthLoginButton } from '@/components/oauth-login-button'
 
 const initialState: AuthActionState = { errors: {} }
 
@@ -1588,7 +1599,10 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
           {pending ? 'Signing in…' : 'Log in'}
         </button>
       </form>
-      <FacebookLoginButton redirectTo={redirectTo} />
+      <div className="flex flex-col gap-2">
+        <OAuthLoginButton provider="facebook" redirectTo={redirectTo} />
+        <OAuthLoginButton provider="google" redirectTo={redirectTo} />
+      </div>
     </div>
   )
 }
@@ -1601,7 +1615,7 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
 
 import { useActionState } from 'react'
 import { signUpWithEmail, type AuthActionState } from '@/lib/auth/actions'
-import { FacebookLoginButton } from '@/components/facebook-login-button'
+import { OAuthLoginButton } from '@/components/oauth-login-button'
 
 const initialState: AuthActionState = { errors: {} }
 
@@ -1648,34 +1662,49 @@ export function SignupForm({ redirectTo }: { redirectTo: string }) {
           {pending ? 'Creating account…' : 'Create account'}
         </button>
       </form>
-      <FacebookLoginButton redirectTo={redirectTo} />
+      <div className="flex flex-col gap-2">
+        <OAuthLoginButton provider="facebook" redirectTo={redirectTo} />
+        <OAuthLoginButton provider="google" redirectTo={redirectTo} />
+      </div>
     </div>
   )
 }
 ```
 
-`src/components/facebook-login-button.tsx`:
+`src/components/oauth-login-button.tsx`:
 
 ```tsx
 'use client'
 
 import { useState } from 'react'
-import { signInWithFacebook } from '@/lib/auth/actions'
+import { signInWithFacebook, signInWithGoogle } from '@/lib/auth/actions'
 
-export function FacebookLoginButton({ redirectTo }: { redirectTo: string }) {
+const PROVIDERS = {
+  facebook: { label: 'Continue with Facebook', action: signInWithFacebook },
+  google: { label: 'Continue with Google', action: signInWithGoogle },
+} as const
+
+export function OAuthLoginButton({
+  provider,
+  redirectTo,
+}: {
+  provider: keyof typeof PROVIDERS
+  redirectTo: string
+}) {
   const [error, setError] = useState<string | null>(null)
+  const { label, action } = PROVIDERS[provider]
 
   return (
     <div className="flex flex-col gap-2">
       <button
         type="button"
         onClick={async () => {
-          const result = await signInWithFacebook(redirectTo)
+          const result = await action(redirectTo)
           if (result?.errors.form) setError(result.errors.form)
         }}
         className="border border-line px-6 py-3 text-sm uppercase tracking-wide"
       >
-        Continue with Facebook
+        {label}
       </button>
       {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
@@ -1762,8 +1791,8 @@ Expected: all tests PASS, build succeeds.
 - [ ] **Step 10: Commit**
 
 ```bash
-git add src/lib/auth/validation.ts src/lib/auth/validation.test.ts src/lib/auth/actions.ts src/components/login-form.tsx src/components/signup-form.tsx src/components/facebook-login-button.tsx src/app/login/page.tsx src/app/signup/page.tsx src/app/auth/callback/route.ts
-git commit -m "Add email and Facebook auth: validation, server actions, login/signup pages"
+git add src/lib/auth/validation.ts src/lib/auth/validation.test.ts src/lib/auth/actions.ts src/components/login-form.tsx src/components/signup-form.tsx src/components/oauth-login-button.tsx src/app/login/page.tsx src/app/signup/page.tsx src/app/auth/callback/route.ts
+git commit -m "Add email, Facebook, and Google auth: validation, server actions, login/signup pages"
 ```
 
 ---
@@ -3322,10 +3351,10 @@ git commit -m "Rewrite About/Contact copy and add a lint test against generic pl
 **Files:**
 - Create: `playwright.config.ts`
 - Create: `e2e/catalog-and-checkout.spec.ts`
-- Create: `e2e/facebook-login.spec.ts`
+- Create: `e2e/oauth-login.spec.ts`
 
 **Interfaces:**
-- Consumes: the whole app built in Tasks 1-13. Requires `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` to be set and the seed SQL to have been run against a real Supabase project — these are the two manual prerequisites called out in Task 15's README. Without them, `catalog-and-checkout.spec.ts` fails at the "browse catalog" step with a Supabase fetch error; `facebook-login.spec.ts` doesn't need real Meta credentials since it mocks the OAuth redirect.
+- Consumes: the whole app built in Tasks 1-13. Requires `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` to be set and the seed SQL to have been run against a real Supabase project — these are two of the three manual prerequisites called out in Task 15's README (the third, Google Cloud OAuth credentials, isn't needed to run this suite since `oauth-login.spec.ts` mocks both providers). Without the Supabase prerequisites, `catalog-and-checkout.spec.ts` fails at the "browse catalog" step with a Supabase fetch error; `oauth-login.spec.ts` doesn't need real Meta or Google credentials since it mocks the OAuth redirect.
 
 - [ ] **Step 1: Write `playwright.config.ts`**
 
@@ -3395,31 +3424,38 @@ test.describe('browsing and checkout', () => {
 })
 ```
 
-- [ ] **Step 3: Write `e2e/facebook-login.spec.ts`** (spec scenario 5, OAuth mocked)
+- [ ] **Step 3: Write `e2e/oauth-login.spec.ts`** (spec scenarios 5-6, both OAuth providers mocked)
 
 ```ts
 import { test, expect } from '@playwright/test'
 
+function mockOAuthRedirect(page: import('@playwright/test').Page) {
+  return Promise.all([
+    page.route('**/auth/v1/authorize**', async (route) => {
+      const url = new URL(route.request().url())
+      const redirectTo = url.searchParams.get('redirect_to') ?? '/'
+      await route.fulfill({
+        status: 302,
+        headers: { location: `${redirectTo}?code=mock-oauth-code` },
+      })
+    }),
+    page.route('**/auth/callback**', async (route) => {
+      await route.fulfill({ status: 302, headers: { location: '/' } })
+    }),
+  ])
+}
+
 test('scenario 5: Facebook login button starts the OAuth handoff', async ({ page }) => {
-  await page.route('**/auth/v1/authorize**', async (route) => {
-    const url = new URL(route.request().url())
-    const redirectTo = url.searchParams.get('redirect_to') ?? '/'
-    await route.fulfill({
-      status: 302,
-      headers: { location: `${redirectTo}?code=mock-oauth-code` },
-    })
-  })
-
-  await page.route('**/auth/callback**', async (route) => {
-    await route.fulfill({
-      status: 302,
-      headers: { location: '/' },
-    })
-  })
-
+  await mockOAuthRedirect(page)
   await page.goto('/login')
   await page.getByRole('button', { name: 'Continue with Facebook' }).click()
+  await expect(page).toHaveURL('/')
+})
 
+test('scenario 6: Google login button starts the OAuth handoff', async ({ page }) => {
+  await mockOAuthRedirect(page)
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
   await expect(page).toHaveURL('/')
 })
 ```
@@ -3427,13 +3463,13 @@ test('scenario 5: Facebook login button starts the OAuth handoff', async ({ page
 - [ ] **Step 4: Run the suite**
 
 Run: `npm run test:e2e`
-Expected: all 4 tests PASS against a Supabase project that has run `supabase/migrations/0001_init.sql` and `supabase/seed/products.sql`. Document this prerequisite prominently in the README (Task 15) — until then, `npm run test:e2e` is expected to fail on scenarios 1, 3/4 with a Supabase connection error, which is not a bug in the suite.
+Expected: all 5 tests PASS against a Supabase project that has run `supabase/migrations/0001_init.sql` and `supabase/seed/products.sql`. Document this prerequisite prominently in the README (Task 15) — until then, `npm run test:e2e` is expected to fail on scenarios 1, 3/4 with a Supabase connection error, which is not a bug in the suite.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add playwright.config.ts e2e/catalog-and-checkout.spec.ts e2e/facebook-login.spec.ts
-git commit -m "Add Playwright E2E suite covering the 5 spec scenarios"
+git add playwright.config.ts e2e/catalog-and-checkout.spec.ts e2e/oauth-login.spec.ts
+git commit -m "Add Playwright E2E suite covering the 6 spec scenarios"
 ```
 
 ---
@@ -3464,9 +3500,9 @@ git rm -r myStore
 # Wren & Oak
 
 A full-stack boutique — clothing, furniture, toys, and automotive — built with
-Next.js and Supabase. Real email/password and Facebook login, a database-backed
-catalog and cart, and a checkout flow that ends at an order confirmation (no
-real payment processor).
+Next.js and Supabase. Real email/password, Facebook, and Google login, a
+database-backed catalog and cart, and a checkout flow that ends at an order
+confirmation (no real payment processor).
 
 ## Stack
 
@@ -3517,7 +3553,28 @@ Until this is configured, email/password login works normally and the
 Facebook button shows a "Facebook login is not configured yet" message
 instead of erroring.
 
-### 4. Run it
+### 4. Enable Google login (optional, but required for the "Continue with
+   Google" button to work)
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com), create
+   a project (or reuse one), then go to **APIs & Services → OAuth consent
+   screen** and fill in the minimum required fields (app name, support
+   email) — External user type is fine for this.
+2. Go to **APIs & Services → Credentials → Create Credentials → OAuth client
+   ID**, application type **Web application**.
+3. Under **Authorized redirect URIs**, add (replace `<project-ref>` with your
+   Supabase project ref):
+
+       https://<project-ref>.supabase.co/auth/v1/callback
+
+4. Copy the Client ID and Client Secret.
+5. In the Supabase dashboard, go to **Authentication → Providers → Google**,
+   enable it, and paste in the Client ID and Client Secret.
+
+Until this is configured, the Google button shows a "Google login is not
+configured yet" message instead of erroring.
+
+### 5. Run it
 
     npm run dev
 
@@ -3562,6 +3619,6 @@ git commit -m "Remove legacy static site, rewrite README for the Next.js + Supab
 
 ## Self-Review Notes
 
-- **Spec coverage:** Stack (Task 1-2, 5), data model + RLS (Task 3), auth email+Facebook (Task 6), catalog+cart+checkout with no payment (Tasks 7-12), branding/copy/photos (Tasks 4, 8, 13), Vitest scope — cart totals/quantity/removal, login/signup validation (Tasks 6, 10) — all covered; Playwright's 5 scenarios (Task 14) map 1:1 to the spec's list. README (Task 15) covers the two manual external-account steps. Out-of-scope items (payment, admin panel, i18n, wishlist/reviews/search) are never implemented anywhere above.
+- **Spec coverage:** Stack (Task 1-2, 5), data model + RLS (Task 3), auth email+Facebook+Google (Task 6), catalog+cart+checkout with no payment (Tasks 7-12), branding/copy/photos (Tasks 4, 8, 13), Vitest scope — cart totals/quantity/removal, login/signup validation (Tasks 6, 10) — all covered; Playwright's 6 scenarios (Task 14) map 1:1 to the spec's list. README (Task 15) covers all three manual external-account steps (Supabase, Meta, Google Cloud). Out-of-scope items (payment, admin panel, i18n, wishlist/reviews/search) are never implemented anywhere above.
 - **Placeholder scan:** no TBDs; every step ships real code. The one deliberate exception is Task 9, which is left uncommitted until Task 10 supplies `AddToCartButton` — called out explicitly rather than silently broken.
 - **Type consistency:** `Product` (Task 7) is used with the same shape by `ProductCard`, `AddToCartButton`, and the product/category pages. `CartLine` (Task 10) matches what `checkout`'s `placeOrder` (Task 12) builds from `cart_items`. `LocalCartItem` (Task 10) matches what `mergeLocalCartIntoAccount` (Task 10) and `CartSync` (Task 11) pass around.
