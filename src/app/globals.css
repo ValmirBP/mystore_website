@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ground: #ede7da;
+  --ground-raised: #e1d9c7;
+  --card: #f6f3e9;
+  --ink: #211f1b;
+  --ink-soft: #5c584e;
+  --line: rgba(33, 31, 27, 0.15);
+  --accent: #3e5468;
+  --accent-strong: #2c3e4e;
+  --accent-ink: #f3efe4;
+  --moss: #5b6650;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ground: #1c1b18;
+    --ground-raised: #242320;
+    --card: #232220;
+    --ink: #ebe5d8;
+    --ink-soft: #b4ac9c;
+    --line: rgba(235, 229, 216, 0.14);
+    --accent: #8ca4b6;
+    --accent-strong: #a9becc;
+    --accent-ink: #1c1b18;
+    --moss: #93a47f;
+  }
+}
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+}
