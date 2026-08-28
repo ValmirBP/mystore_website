@@ -3581,25 +3581,23 @@ test.describe('browsing and checkout', () => {
 import { test, expect } from '@playwright/test'
 
 function mockOAuthRedirect(page: import('@playwright/test').Page) {
-  return Promise.all([
-    page.route('**/auth/v1/authorize**', async (route) => {
-      const url = new URL(route.request().url())
-      const redirectTo = url.searchParams.get('redirect_to') ?? '/'
-      // redirectTo is a full URL that already has its own query string
-      // (.../auth/callback?redirect=...) — parse it and add `code` as another
-      // search param instead of string-concatenating a second "?", which
-      // would produce a malformed URL Playwright's route matcher won't catch.
-      const location = new URL(redirectTo)
-      location.searchParams.set('code', 'mock-oauth-code')
-      await route.fulfill({
-        status: 302,
-        headers: { location: location.toString() },
-      })
-    }),
-    page.route('**/auth/callback**', async (route) => {
-      await route.fulfill({ status: 302, headers: { location: '/' } })
-    }),
-  ])
+  // Intercept only the first hop — the browser navigating to Supabase's
+  // /auth/v1/authorize — and short-circuit straight to the final destination.
+  // An earlier version chained a second mock for our own /auth/callback route
+  // (simulating what Supabase would normally send back), but Playwright does
+  // not reliably re-run route matching against a second registered route for
+  // the second hop of a redirect chain started by route.fulfill() — confirmed
+  // empirically: the real /auth/callback handler ran instead, which then hit
+  // the placeholder Supabase host and failed slowly. These two scenarios only
+  // need to prove the button click actually kicks off the OAuth handoff
+  // (reaches Supabase's authorize endpoint); they don't need to exercise our
+  // own callback route, which would require a real Supabase project anyway.
+  return page.route('**/auth/v1/authorize**', async (route) => {
+    await route.fulfill({
+      status: 302,
+      headers: { location: '/' },
+    })
+  })
 }
 
 test('scenario 5: Facebook login button starts the OAuth handoff', async ({ page }) => {
