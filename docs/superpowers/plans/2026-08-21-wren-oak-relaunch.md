@@ -3503,6 +3503,8 @@ git commit -m "Rewrite About/Contact copy and add a lint test against generic pl
 
 Note: `webServer.url` is Playwright's *startup health check* — it polls that URL until it gets a 2xx before running any test. It's pointed at `/about` rather than `/` because `/` calls `getFeaturedProducts()` (Supabase), which 500s until a real Supabase project exists — that would block Playwright from ever starting, failing every test (including the OAuth-mocked ones that don't need a database at all), not just the ones that genuinely need real catalog data. `/about` is a static page with no Supabase dependency, so it's a reliable "the server is up" signal. `use.baseURL` is unrelated to this and still points at the plain origin, so `page.goto('/')` and friends in the specs below work exactly as written.
 
+Also note `webServer.env`: scenarios 5/6 mock the network hop to Supabase's OAuth `authorize` endpoint, but `signInWithFacebook`/`signInWithGoogle` (Task 6) only get far enough to *construct* that URL if `createClient()` doesn't throw first — which it does when `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` are genuinely empty (this repo's state before Task 15). The values below don't need to be real or reachable — Playwright's route mocks intercept the navigation before any real network request goes out — they just need to be non-empty so the client construction succeeds and a `data.url` gets built for the mock to catch.
+
 ```ts
 import { defineConfig, devices } from '@playwright/test'
 
@@ -3515,6 +3517,10 @@ export default defineConfig({
     url: 'http://localhost:3000/about',
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'e2e-placeholder-anon-key',
+    },
   },
   use: {
     baseURL: 'http://localhost:3000',
@@ -3579,9 +3585,15 @@ function mockOAuthRedirect(page: import('@playwright/test').Page) {
     page.route('**/auth/v1/authorize**', async (route) => {
       const url = new URL(route.request().url())
       const redirectTo = url.searchParams.get('redirect_to') ?? '/'
+      // redirectTo is a full URL that already has its own query string
+      // (.../auth/callback?redirect=...) — parse it and add `code` as another
+      // search param instead of string-concatenating a second "?", which
+      // would produce a malformed URL Playwright's route matcher won't catch.
+      const location = new URL(redirectTo)
+      location.searchParams.set('code', 'mock-oauth-code')
       await route.fulfill({
         status: 302,
-        headers: { location: `${redirectTo}?code=mock-oauth-code` },
+        headers: { location: location.toString() },
       })
     }),
     page.route('**/auth/callback**', async (route) => {
@@ -3608,7 +3620,7 @@ test('scenario 6: Google login button starts the OAuth handoff', async ({ page }
 - [ ] **Step 4: Run the suite**
 
 Run: `npm run test:e2e`
-Expected: all 5 tests PASS against a Supabase project that has run `supabase/migrations/0001_init.sql` and `supabase/seed/products.sql`. Document this prerequisite prominently in the README (Task 15) — until then, `npm run test:e2e` is expected to fail on scenarios 1, 3/4 with a Supabase connection error, which is not a bug in the suite.
+Expected, even before a real Supabase project exists: the checkout-redirect test (scenario 2) and both OAuth-mocked tests (scenarios 5, 6) PASS — none of them touch real catalog data. The catalog/checkout journey tests (scenarios 1, 3/4) FAIL with a Supabase connection error; that's expected, not a bug in the suite, until a real Supabase project has run `supabase/migrations/0001_init.sql` and `supabase/seed/products.sql`. Document that prerequisite prominently in the README (Task 15). If scenario 2, 5, or 6 fails, that IS a real bug — investigate rather than assuming it's the "no database yet" case.
 
 - [ ] **Step 5: Commit**
 
