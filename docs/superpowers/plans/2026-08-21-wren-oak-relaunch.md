@@ -2066,10 +2066,13 @@ export async function getFeaturedProducts(limit = 4): Promise<Product[]> {
     .select(PRODUCT_COLUMNS)
     .order('rating', { ascending: false })
     .limit(limit)
+    .retry(false)
   if (error) throw error
   return (data ?? []).map(mapProductRow)
 }
 ```
+
+`.retry(false)` was added during Task 14: the home page (Task 8) calls this function and needs to fail fast when Supabase is unreachable, not just fail eventually. Without it, `@supabase/supabase-js`'s postgrest client retries an idempotent GET up to 3 times with backoff (~7s total) before surfacing the error — Task 8's try/catch would still catch it, but only after that multi-second hang, which is bad for a page every visitor lands on and made Task 14's E2E tests time out. `getProductsByCategory`/`getProductBySlug` don't need this: they're used on pages that already accept slower/thrown failures when Supabase has no data (an unavoidable state for a catalog page), not ones that need to degrade instantly like the home page.
 
 - [ ] **Step 8: Run test to verify it passes**
 
@@ -3556,7 +3559,11 @@ test.describe('browsing and checkout', () => {
 
   test('scenario 2: checkout redirects to login when signed out', async ({ page }) => {
     await page.goto('/checkout')
-    await expect(page).toHaveURL(/\/login\?redirect=%2Fcheckout/)
+    // Next.js's redirect('/login?redirect=/checkout') doesn't percent-encode
+    // the embedded "/" (a literal "/" is valid inside a URL's query per RFC
+    // 3986) — assert the literal path, not a %2F-encoded one, or this never
+    // matches a real browser URL.
+    await expect(page).toHaveURL(/\/login\?redirect=\/checkout/)
   })
 
   test('scenarios 3 and 4: sign up, add to cart, check out, see confirmation', async ({ page }) => {
