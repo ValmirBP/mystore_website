@@ -22,4 +22,10 @@ describe('getRedirectTarget', () => {
   it('takes the first value when given an array', () => {
     expect(getRedirectTarget(['/cart', '/checkout'])).toBe('/cart')
   })
+
+  it('rejects inputs that a browser URL parser would resolve to a different origin', () => {
+    expect(getRedirectTarget('/\\evil.example.com')).toBe('/')
+    expect(getRedirectTarget('/\t/evil.example.com')).toBe('/')
+    expect(getRedirectTarget('/\n/evil.example.com')).toBe('/')
+  })
 })

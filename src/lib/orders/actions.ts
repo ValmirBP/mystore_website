@@ -59,7 +59,10 @@ export async function placeOrder(
   const { error: itemsError } = await supabase.from('order_items').insert(orderItems)
   if (itemsError) throw itemsError
 
-  await supabase.from('cart_items').delete().eq('user_id', user.id)
+  const { error: clearCartError } = await supabase.from('cart_items').delete().eq('user_id', user.id)
+  if (clearCartError) {
+    console.error('Failed to clear cart after order placement:', clearCartError)
+  }
 
   redirect(`/order-confirmation/${order.id}`)
 }
