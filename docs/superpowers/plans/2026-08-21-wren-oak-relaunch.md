@@ -1198,6 +1198,12 @@ describe('getRedirectTarget', () => {
   it('takes the first value when given an array', () => {
     expect(getRedirectTarget(['/cart', '/checkout'])).toBe('/cart')
   })
+
+  it('rejects inputs that a browser URL parser would resolve to a different origin', () => {
+    expect(getRedirectTarget('/\\evil.example.com')).toBe('/')
+    expect(getRedirectTarget('/\t/evil.example.com')).toBe('/')
+    expect(getRedirectTarget('/\n/evil.example.com')).toBe('/')
+  })
 })
 ```
 
@@ -1208,6 +1214,19 @@ Expected: FAIL — `Cannot find module './redirect'`.
 
 - [ ] **Step 3: Implement `src/lib/auth/redirect.ts`**
 
+> Note: a final whole-branch review found the prefix-check version of this
+> function (`!raw.startsWith('/') || raw.startsWith('//')`) has an open-redirect
+> bypass — browsers' URL parsers treat other inputs as protocol-relative too:
+> a backslash right after the leading slash (`/\evil.example.com` — backslash
+> normalizes to `/` for special schemes), or a value with a tab/newline that
+> gets stripped before parsing (`/\t/evil.example.com` becomes
+> `//evil.example.com`). The version below parses `raw` against a fixed
+> internal base with the real URL parser instead of hand-rolled prefix
+> checks, so anything that would actually resolve to a different origin gets
+> caught by the origin comparison — this also means the explicit
+> `raw.startsWith('//')` check is no longer needed (the origin check catches
+> it too).
+
 ```ts
 export function getRedirectTarget(
   value: string | string[] | undefined,
@@ -1215,8 +1234,15 @@ export function getRedirectTarget(
 ): string {
   const raw = Array.isArray(value) ? value[0] : value
   if (!raw) return fallback
-  if (!raw.startsWith('/') || raw.startsWith('//')) return fallback
-  return raw
+  if (!raw.startsWith('/')) return fallback
+
+  try {
+    const url = new URL(raw, 'http://internal.invalid')
+    if (url.origin !== 'http://internal.invalid') return fallback
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return fallback
+  }
 }
 ```
 
@@ -3232,7 +3258,13 @@ export async function placeOrder(
   const { error: itemsError } = await supabase.from('order_items').insert(orderItems)
   if (itemsError) throw itemsError
 
-  await supabase.from('cart_items').delete().eq('user_id', user.id)
+  // Order already succeeded — don't throw and don't block the redirect on a
+  // cleanup failure, but don't silently ignore it either (a failed clear
+  // means the next checkout could look like a duplicate).
+  const { error: clearCartError } = await supabase.from('cart_items').delete().eq('user_id', user.id)
+  if (clearCartError) {
+    console.error('Failed to clear cart after order placement:', clearCartError)
+  }
 
   redirect(`/order-confirmation/${order.id}`)
 }
