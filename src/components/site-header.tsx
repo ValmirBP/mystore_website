@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { readLocalCart, CART_UPDATED_EVENT } from '@/lib/cart/local-cart'
 
 const NAV_LINKS = [
   { href: '/clothing', label: 'Clothing' },
@@ -19,6 +20,20 @@ export function SiteHeader({
   cartCount: number
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [guestCartCount, setGuestCartCount] = useState(0)
+
+  useEffect(() => {
+    if (isAuthenticated) return
+    function syncFromStorage() {
+      const items = readLocalCart()
+      setGuestCartCount(items.reduce((sum, item) => sum + item.quantity, 0))
+    }
+    syncFromStorage()
+    window.addEventListener(CART_UPDATED_EVENT, syncFromStorage)
+    return () => window.removeEventListener(CART_UPDATED_EVENT, syncFromStorage)
+  }, [isAuthenticated])
+
+  const displayCartCount = isAuthenticated ? cartCount : guestCartCount
 
   return (
     <header className="border-b border-line">
@@ -37,7 +52,7 @@ export function SiteHeader({
           <Link href={isAuthenticated ? '/account' : '/login'}>
             {isAuthenticated ? 'Account' : 'Log in'}
           </Link>
-          <Link href="/cart">Cart · {cartCount}</Link>
+          <Link href="/cart">Cart · {displayCartCount}</Link>
         </div>
         <button
           type="button"
@@ -64,7 +79,7 @@ export function SiteHeader({
             {isAuthenticated ? 'Account' : 'Log in'}
           </Link>
           <Link href="/cart" onClick={() => setMenuOpen(false)}>
-            Cart · {cartCount}
+            Cart · {displayCartCount}
           </Link>
         </nav>
       )}

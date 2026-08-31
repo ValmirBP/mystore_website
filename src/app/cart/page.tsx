@@ -6,10 +6,16 @@ import { calculateCartTotals } from '@/lib/cart/totals'
 import { formatPrice } from '@/lib/format'
 
 export default async function CartPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  let user = null
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser()
+    user = fetchedUser
+  } catch {
+    // Supabase isn't configured/reachable — fail closed: treat as signed out.
+  }
 
   if (!user) {
     return (
