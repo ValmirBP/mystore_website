@@ -71,32 +71,47 @@ export async function removeCartItem(itemId: string, _formData: FormData): Promi
 
 export async function mergeLocalCartIntoAccount(
   items: { productId: string; quantity: number }[]
-): Promise<void> {
-  if (items.length === 0) return
+): Promise<{ productId: string; quantity: number }[]> {
+  if (items.length === 0) return []
   const { supabase, userId } = await requireUserId()
-  for (const item of items) {
-    const { data: existing, error: selectError } = await supabase
-      .from('cart_items')
-      .select('id, quantity')
-      .eq('user_id', userId)
-      .eq('product_id', item.productId)
-      .maybeSingle()
-    if (selectError) throw selectError
 
-    if (existing) {
-      const { error } = await supabase
+  // Merge each item independently so one failure doesn't stop the rest, and
+  // report back which items didn't make it in. The caller (CartSync) uses
+  // this to clear only the items that actually merged, keeping retries
+  // idempotent instead of re-adding quantity that's already in the account.
+  const failed: { productId: string; quantity: number }[] = []
+  let mergedAny = false
+
+  for (const item of items) {
+    try {
+      const { data: existing, error: selectError } = await supabase
         .from('cart_items')
-        .update({ quantity: existing.quantity + item.quantity })
-        .eq('id', existing.id)
-      if (error) throw error
-    } else {
-      const { error } = await supabase
-        .from('cart_items')
-        .insert({ user_id: userId, product_id: item.productId, quantity: item.quantity })
-      if (error) throw error
+        .select('id, quantity')
+        .eq('user_id', userId)
+        .eq('product_id', item.productId)
+        .maybeSingle()
+      if (selectError) throw selectError
+
+      if (existing) {
+        const { error } = await supabase
+          .from('cart_items')
+          .update({ quantity: existing.quantity + item.quantity })
+          .eq('id', existing.id)
+        if (error) throw error
+      } else {
+        const { error } = await supabase
+          .from('cart_items')
+          .insert({ user_id: userId, product_id: item.productId, quantity: item.quantity })
+        if (error) throw error
+      }
+      mergedAny = true
+    } catch {
+      failed.push(item)
     }
   }
-  revalidatePath('/cart')
+
+  if (mergedAny) revalidatePath('/cart')
+  return failed
 }
 
 export type CartRow = {
